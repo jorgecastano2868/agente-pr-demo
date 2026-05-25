@@ -1,0 +1,44 @@
+# Agente PR - Reporte Semanal
+# Se ejecuta cada lunes a las 8am.
+# Genera un issue con métricas de brecha, efectividad del agente y cuellos de botella.
+#
+# Principios:
+#   P8 - Brecha propia: la desviación es métrica del agente
+#   P2 - Visibilidad pública del cumplimiento
+
+name: Agente PR - Reporte Semanal
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'   # lunes 8am
+  workflow_dispatch:        # ejecución manual
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generar reporte semanal
+        uses: actions/github-script@v7
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          script: |
+            const report = require('./.github/agent-pr/report.js');
+            const resultado = await report.generar({ github, context });
+            console.log(`[AGENTE-PR] Reporte generado:`);
+            console.log(`  Efectividad: ${resultado.efectividad}%`);
+            console.log(`  PRs mergeados: ${resultado.totalPRs}`);
+            console.log(`  Brecha total: ${resultado.brechaTotal}h`);
+            console.log(`  Tiempo promedio ciclo: ${resultado.promedioCiclo}h`);
+            console.log(`  URL del reporte: ${resultado.reporteUrl}`);
+            return resultado;
+
+      - name: Registrar resultado
+        run: |
+          echo "Reporte semanal generado exitosamente"

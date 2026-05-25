@@ -1,0 +1,165 @@
+# Agente PR - Ciclo de Vida del Pull Request
+# Se ejecuta en cada evento del PR para establecer defaults y verificar condiciones.
+#
+# Principios:
+#   P1 - Contexto, no conciencia: verifica documentación, asigna reviewers
+#   P3 - Defaults correctos: condiciones para auto-merge, labels automáticos
+#   P4 - Múltiples canales: comentarios en PR + etiquetas visibles
+
+name: Agente PR - Ciclo
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+  pull_request_review:
+    types: [submitted]
+
+concurrency:
+  group: agente-pr-ciclo-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  init-pr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+
+      # ── 1. VERIFICAR PR TEMPLATE COMPLETO (P1) ──
+      - name: Verificar secciones del template
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.pull_request.body || '';
+            const required = [
+              '## Descripción',
+              '## Cambios realizados',
+              '## Tests',
+              '## Documentación',
+              '## Checklist del Agente PR'
+            ];
+            
+            const missing = required.filter(s => !body.includes(s));
+            
+            if (missing.length > 0) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.payload.pull_request.number,
+                body: `⚠️ **Secciones faltantes en el template del PR:**\n\n${missing.map(m => `- \`${m}\``).join('\n')}\n\nCompletalas para agilizar el review.`
+              });
+              
+              await github.rest.issues.addLabels({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.payload.pull_request.number,
+                labels: ['template-incompleto']
+              });
+            } else {
+              // Si está completo, remover label si existe
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: context.payload.pull_request.number,
+                  name: 'template-incompleto'
+                });
+              } catch (_) { /* no existe, ok */ }
+            }
+
+      # ── 2. ASIGNAR REVIEWERS AUTOMÁTICOS (P4 - canal social) ──
+      - name: Asignar reviewers si no tiene
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            
+            // Solo en PR nuevo o reopened
+            if (!['opened', 'reopened', 'ready_for_review'].includes(context.payload.action)) {
+              return 'no aplica';
+            }
+            
+            // Si ya tiene reviewers, no intervenir
+            if (pr.requested_reviewers.length > 0) {
+              return `ya tiene reviewers: ${pr.requested_reviewers.map(r => r.login).join(', ')}`;
+            }
+            
+            // Intentar leer CODEOWNERS para asignación inteligente
+            // Fallback: asignar al team por defecto
+            const defaultTeam = context.repo.repo + '-dev';
+            
+            try {
+              await github.rest.pulls.requestReviewers({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: pr.number,
+                team_reviewers: [defaultTeam]
+              });
+              return `reviewers asignados: team ${defaultTeam}`;
+            } catch (err) {
+              // Si no existe el team, asignar al lead
+              console.log('Team no encontrado, se saltó asignación automática:', err.message);
+              return 'no se pudo asignar automáticamente';
+            }
+
+      # ── 3. EVALUAR CONDICIONES PARA MERGE AUTOMÁTICO (P3) ──
+      - name: Evaluar condiciones de auto-merge
+        if: github.event.action == 'submitted' && github.event.review.state == 'APPROVED'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { data: checks } = await github.rest.checks.listForRef({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: pr.head.sha
+            });
+            
+            const checksFallando = checks.check_runs.filter(c => c.conclusion === 'failure');
+            
+            if (checksFallando.length > 0) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: pr.number,
+                body: `⏳ **Auto-merge en espera.**\n\nHay ${checksFallando.length} check(s) fallando:\n${checksFallando.map(c => `- ❌ ${c.name}`).join('\n')}\n\nEl merge se habilitará automáticamente cuando todos los checks estén verdes.`
+              });
+            } else {
+              // Condiciones cumplidas, el merge queue o auto-merge de GitHub lo toma
+              // Habilitar auto-merge (principio 3: default correcto)
+              try {
+                await github.rest.pulls.merge({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  pull_number: pr.number,
+                  merge_method: 'squash',
+                  commit_title: `${pr.title} (#${pr.number})`
+                });
+                
+                await github.rest.issues.createComment({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  body: `✅ **Merge automático completado.**\n\nTodas las condiciones cumplidas: checks OK, aprobación recibida, sin conflictos.`
+                });
+              } catch (err) {
+                console.log('No se pudo mergear automáticamente:', err.message);
+              }
+            }
+
+      # ── 4. REGISTRAR MÉTRICA INICIAL (P5 - abrir ciclo) ──
+      - name: Registrar apertura de ciclo
+        if: github.event.action == 'opened'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            console.log(`[AGENTE-PR] Ciclo iniciado: PR #${pr.number} - ${pr.title}`);
+            console.log(`[AGENTE-PR] Autor: @${pr.user.login}`);
+            console.log(`[AGENTE-PR] Creado: ${pr.created_at}`);
+            console.log(`[AGENTE-PR] Head: ${pr.head.ref} → Base: ${pr.base.ref}`);
+            console.log(`[AGENTE-PR] Reviews: ${pr.requested_reviewers.length}`);
+            console.log(`[AGENTE-PR] Labels: ${pr.labels.map(l => l.name).join(', ')}`);

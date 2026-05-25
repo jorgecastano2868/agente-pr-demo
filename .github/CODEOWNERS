@@ -1,0 +1,18 @@
+# CODEOWNERS - Revisores automáticos por patrón de archivo
+# Cada cambio en estos archivos requiere aprobación del equipo correspondiente.
+# Formato: patrón @usuario @org/team
+
+# Por defecto, el lead revisa todo
+* @org/lead-dev
+
+# Módulos específicos
+/api/         @org/api-team
+/providers/   @org/providers-team
+/messaging/   @org/messaging-team
+/cli/         @org/cli-team
+/config/      @org/config-team
+/tests/       @org/qa-team
+
+# Archivos críticos
+server.py     @org/lead-dev @org/arch-team
+pyproject.toml @org/lead-dev

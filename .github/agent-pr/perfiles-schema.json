@@ -1,0 +1,35 @@
+{
+  "developer": "nombre_usuario_github",
+  "patron_reviews": {
+    "tiempo_promedio_review_h": 0,
+    "prs_revisados_ultimo_mes": 0,
+    "prs_con_review_vencido_48h": 0,
+    "tendencia": "estable"
+  },
+  "patron_prs": {
+    "prs_creados_ultimo_mes": 0,
+    "tiempo_promedio_cierre_h": 0,
+    "commits_por_pr_promedio": 0,
+    "push_directo_main_ultimo_mes": 0,
+    "prs_con_conflictos": 0
+  },
+  "patron_calidad": {
+    "prs_sin_documentacion": 0,
+    "prs_con_tests_faltantes": 0,
+    "prs_con_coverage_bajo": 0,
+    "cobertura_promedio": 0
+  },
+  "intervenciones_del_agente": [
+    {
+      "fecha": "",
+      "pr": 0,
+      "accion": "notificar_reviewer | reasignar_reviewer | escalar_lead | bloquear_merge | reportar_estancamiento",
+      "resultado": "pendiente | resuelto | ignorado"
+    }
+  ],
+  "config_agente_personalizada": {
+    "deadline_review_h": 24,
+    "max_prs_simultaneos": 3,
+    "canales_preferidos": ["temporal", "social", "jerarquico"]
+  }
+}
